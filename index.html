@@ -59,6 +59,10 @@ h1{font:700 clamp(26px,4vw,40px)/1.1 "Noto Serif TC",serif;margin:0 0 6px;text-w
 .done{text-align:center;padding:12px 0}
 .big{font:700 clamp(40px,8vw,64px)/1 "Noto Serif TC",serif}
 .kbd{font-size:12px;color:var(--mut);margin-top:14px}
+.sync{display:none;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin:-8px 0 22px}
+.sync.on{display:block}.sync h3{margin:0 0 4px;font-size:15px}.sync p{margin:0 0 10px;font-size:13px;color:var(--mut)}
+.sync textarea{width:100%;min-height:64px;font:13px/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);color:var(--ink);word-break:break-all}
+.sync .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 14px}.sync .msg{font-size:13px;color:var(--ok)}
 .note{font-size:12px;color:var(--mut);margin-top:28px;max-width:70ch}
 @media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}.sheet{position:static}.stat{margin-left:0;width:100%}}
 @media(prefers-reduced-motion:no-preference){.exp{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
@@ -76,7 +80,16 @@ h1{font:700 clamp(26px,4vw,40px)/1.1 "Noto Serif TC",serif;margin:0 0 6px;text-w
       <button data-m="bad" aria-pressed="false">只做錯題</button>
     </div>
     <button class="ghost" id="reset">重做這份</button>
+    <button class="ghost" id="syncBtn" aria-expanded="false">進度碼</button>
     <span class="stat" id="stat"></span>
+  </div>
+  <div class="sync" id="sync">
+    <h3>用進度碼同步紀錄</h3>
+    <p>在 A 處按「複製進度碼」，到 B 處貼上後按「匯入」，兩邊的作答紀錄就會合併。claude.ai 版和 GitHub 網站版都通用。</p>
+    <textarea id="codeOut" readonly aria-label="我的進度碼"></textarea>
+    <div class="row"><button class="ghost" id="copyBtn">複製進度碼</button><span class="msg" id="copyMsg"></span></div>
+    <textarea id="codeIn" placeholder="把另一邊的進度碼貼在這裡" aria-label="貼上進度碼"></textarea>
+    <div class="row"><button class="ghost" id="importBtn">匯入</button><span class="msg" id="importMsg"></span></div>
   </div>
   <div class="grid">
     <div class="card" id="card"><p>題目載入中…如果一直沒有出現，請改用 Chrome 或 Safari 開啟這個頁面。</p></div>
@@ -173,6 +186,22 @@ $('reset').addEventListener('click',()=>{const b=$('reset');
 $('card').addEventListener('click',e=>{const o=e.target.closest('.opt');if(o&&!o.disabled)return pick(+o.dataset.n);if(e.target.id==='prev')go(-1);if(e.target.id==='next')go(1)});
 $('cells').addEventListener('click',e=>{const c=e.target.closest('.cell');if(!c)return;const i=+c.dataset.i;if(mode!=='seq'){mode='seq';document.querySelectorAll('#mode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m==='seq'));order=[...Array(set().qs.length).keys()]}pos=order.indexOf(i);if(pos<0)pos=0;render()});
 document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if('1234'.includes(e.key)&&e.key.length===1)pick(+e.key);else if(e.key==='ArrowRight')go(1);else if(e.key==='ArrowLeft')go(-1)});
+
+const B64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+function encode(){const bits=[];SETS.forEach(st=>{const a=ans[st.id]||{};st.qs.forEach((q,i)=>{const v=a[i]||0;bits.push((v>>2)&1,(v>>1)&1,v&1)})});
+  let out='';for(let i=0;i<bits.length;i+=6){let n=0;for(let j=0;j<6;j++)n=n*2+(bits[i+j]||0);out+=B64[n]}
+  return 'NK1.'+out}
+function decode(code){code=(code||'').trim().replace(/\s+/g,'');if(code.indexOf('NK1.')!==0)return null;const body=code.slice(4);const bits=[];
+  for(const ch of body){const n=B64.indexOf(ch);if(n<0)return null;for(let j=5;j>=0;j--)bits.push((n>>j)&1)}
+  const res={};let k=0;for(const st of SETS){const m={};for(let i=0;i<st.qs.length;i++){if(k+3>bits.length)return null;const v=bits[k]*4+bits[k+1]*2+bits[k+2];k+=3;if(v>4)return null;if(v)m[i]=v}res[st.id]=m}
+  return res}
+$('syncBtn').addEventListener('click',()=>{const p=$('sync'),on=!p.classList.contains('on');p.classList.toggle('on',on);$('syncBtn').setAttribute('aria-expanded',on);if(on){$('codeOut').value=encode();$('copyMsg').textContent='';$('importMsg').textContent=''}});
+$('copyBtn').addEventListener('click',()=>{const t=$('codeOut');t.value=encode();const done=()=>{$('copyMsg').textContent='已複製'};
+  try{navigator.clipboard.writeText(t.value).then(done,()=>{t.select();$('copyMsg').textContent='請長按或 Ctrl+C 複製上面的文字'})}catch(e){t.select();$('copyMsg').textContent='請長按或 Ctrl+C 複製上面的文字'}});
+$('importBtn').addEventListener('click',()=>{const r=decode($('codeIn').value);const msg=$('importMsg');
+  if(!r){msg.style.color='var(--red)';msg.textContent='進度碼格式不對，請確認整段都有貼上';return}
+  let n=0;Object.keys(r).forEach(id=>{const cur0=ans[id]||(ans[id]={});Object.keys(r[id]).forEach(i=>{if(cur0[i]!==r[id][i])n++;cur0[i]=r[id][i]})});
+  save();build();render();$('codeOut').value=encode();$('codeIn').value='';msg.style.color='';msg.textContent='已匯入，更新了 '+n+' 題的紀錄'});
 build();render();
 initRemote();
 }
